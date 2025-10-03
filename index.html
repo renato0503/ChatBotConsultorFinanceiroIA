@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Consultor Financeiro • Chat com IA</title>
+<style>
+  :root{
+    --panel:#111b21;
+    --accent:#00bfa5; /* Teal for a financial/tech look */
+    --me:#005c4b;
+    --them:#202c33;
+    --text:#e9edef;
+    --sub:#8696a0;
+    --btn:#233138;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;background:linear-gradient(180deg,#111b21 0%,#0b141a 100%);
+    font-family: system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Cantarell,Helvetica,Arial;
+    color:var(--text);height:100vh;display:flex;align-items:center;justify-content:center;
+  }
+  .phone{width:min(420px,100vw);height:min(780px,100vh);background:var(--panel);border:1px solid #1f2c33;border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.03) inset;display:flex;flex-direction:column;overflow:hidden}
+  .topbar{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid #1f2c33;background:#1f2c33}
+  .avatar{width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,#00bfa5,#00796b);display:grid;place-items:center;font-weight:700;color:#e0f2f1}
+  .title{display:flex;flex-direction:column;line-height:1.1}
+  .title b{font-size:14.5px}
+  .title span{font-size:12px;color:var(--sub)}
+  .verified{display:inline-block;transform:translateY(1px);margin-left:6px;width:16px;height:16px;border-radius:50%;background:var(--accent);color:#093023;font-size:12px;font-weight:900;display:grid;place-items:center}
+  .chat{flex:1;overflow-y:auto;padding:14px;background:url('data:image/svg+xml;utf8,\
+    <svg xmlns=%22http://www.w3.org/2000/svg%22 width=%22160%22 height=%22160%22 viewBox=%220 0 160 160%22>\
+    <g fill=%22%23202c33%22 fill-opacity=%220.35%22>\
+    <circle cx=%2220%22 cy=%2220%22 r=%221%22 />\
+    <circle cx=%2290%22 cy=%2280%22 r=%221%22 />\
+    <circle cx=%22140%22 cy=%2240%22 r=%221%22 />\
+    <circle cx=%2270%22 cy=%22130%22 r=%221%22 />\
+    </g></svg>') repeat;background-attachment:fixed}
+  .bubble{max-width:85%;padding:10px 12px;border-radius:10px;margin:8px 0;position:relative;box-shadow:0 1px 0 rgba(0,0,0,.1);word-wrap:break-word;white-space:pre-wrap}
+  .me{background:var(--me);margin-left:auto;border-top-right-radius:2px}
+  .them{background:var(--them);margin-right:auto;border-top-left-radius:2px}
+  .time{display:block;text-align:right;color:#b8c6cc;font-size:11px;opacity:.8;margin-top:6px}
+  .buttons{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+  .buttons button{background:var(--btn);color:var(--text);border:1px solid #2c3c43;border-radius:18px;padding:8px 12px;cursor:pointer;font-size:13px}
+  .composer{display:flex;gap:8px;align-items:center;padding:10px;border-top:1px solid #1f2c33;background:#111b21}
+  .composer input[type=text]{flex:1;background:#202c33;border:1px solid #2f3b41;color:var(--text);border-radius:20px;padding:12px 14px;font-size:14px;outline:none}
+  .composer button{background:var(--accent);color:#004d40;border:0;border-radius:20px;padding:10px 16px;font-weight:700;cursor:pointer}
+  .link-like{color:#80cbc4;text-decoration:underline;cursor:pointer}
+  .foot{text-align:center;font-size:11px;color:var(--sub);padding:6px 10px;border-top:1px dashed #23313a}
+  .toggle{margin-left:auto;font-size:12px;display:flex;gap:8px;align-items:center}
+  .toggle input{transform:scale(1.1)}
+</style>
+</head>
+<body>
+  <div class="phone" role="application" aria-label="Chat com Consultor Financeiro IA">
+    <div class="topbar">
+      <div class="avatar" aria-hidden="true">CF</div>
+      <div class="title">
+        <b>Consultor Financeiro IA</b>
+        <span>Online <span class="verified" title="Verificado">✓</span></span>
+      </div>
+      <div class="toggle" title="Responder usando IA">
+        <label for="ai">IA</label>
+        <input id="ai" type="checkbox" checked>
+      </div>
+    </div>
+    <div id="chat" class="chat" aria-live="polite"></div>
+    <div class="composer">
+      <input id="text" type="text" placeholder="Digite sua dúvida" autocomplete="off" aria-label="Mensagem">
+      <button id="send">Enviar</button>
+    </div>
+    <div class="foot">Simulação com fins educacionais. Não é recomendação de investimento.</div>
+  </div>
+
+<script>
+(function(){
+  const chat = document.getElementById('chat');
+  const input = document.getElementById('text');
+  const sendBtn = document.getElementById('send');
+  const aiToggle = document.getElementById('ai');
+
+  // --- Estado e Configurações ---
+  const state = {
+    awaitingDescription: false,
+    chosenSector: null,
+    awaitingRiskAnswer: false,
+    riskScore: 0,
+    riskQuestionIndex: 0,
+  };
+  
+  // --- HELPERS ---
+  function slugify(text) {
+    return text.toString().toLowerCase()
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s+/g, '_').replace(/[^\w-]+/g, '');
+  }
+
+  // --- Base de Conhecimento Financeiro ---
+  const setores = ['Análise de Perfil', 'Investimentos', 'Planejamento Financeiro', 'Falar com Especialista'];
+
+  const financialTopics = [
+    // Análise de Perfil
+    { id: 'perfil_de_risco', setor: 'Análise de Perfil', nome: 'Descobrir meu Perfil de Risco',
+      descricao: 'Responda algumas perguntas para entendermos sua tolerância a riscos e objetivos, classificando você como Conservador, Moderado ou Arrojado.',
+      complexidade: 'Iniciante', topicos_relacionados: ['renda_fixa', 'renda_variavel'] },
+
+    // Investimentos - Renda Fixa
+    { id: 'renda_fixa', setor: 'Investimentos', nome: 'O que é Renda Fixa?',
+      descricao: 'Investimentos com regras de remuneração definidas no momento da aplicação. São considerados mais seguros. Exemplos incluem Tesouro Direto, CDBs e LCIs/LCAs.',
+      complexidade: 'Iniciante', topicos_relacionados: ['tesouro_direto', 'cdb', 'selic', 'inflacao'] },
+    { id: 'tesouro_direto', setor: 'Investimentos', nome: 'Tesouro Direto',
+      descricao: 'Títulos públicos emitidos pelo Tesouro Nacional. É uma das aplicações mais seguras do país. Existem tipos como Tesouro Selic (pós-fixado), Prefixado e IPCA+ (atrelado à inflação).',
+      complexidade: 'Iniciante', topicos_relacionados: ['renda_fixa', 'selic', 'inflacao'] },
+    { id: 'cdb', setor: 'Investimentos', nome: 'CDB e LCI/LCA',
+      descricao: 'CDBs (Certificados de Depósito Bancário) são títulos emitidos por bancos. LCIs e LCAs são lastreados em crédito imobiliário e do agronegócio, respectivamente, e são isentos de Imposto de Renda.',
+      complexidade: 'Iniciante', topicos_relacionados: ['renda_fixa'] },
+
+    // Investimentos - Renda Variável
+    { id: 'renda_variavel', setor: 'Investimentos', nome: 'O que é Renda Variável?',
+      descricao: 'Investimentos cuja remuneração não é conhecida no momento da aplicação, como ações e fundos imobiliários. Oferecem maior potencial de retorno, mas com maior risco.',
+      complexidade: 'Intermediário', topicos_relacionados: ['acoes', 'fiis', 'perfil_de_risco'] },
+    { id: 'acoes', setor: 'Investimentos', nome: 'Ações',
+      descricao: 'Pequenas partes do capital social de uma empresa. Ao comprar uma ação, você se torna sócio da companhia, podendo ganhar com a valorização do papel e com a distribuição de dividendos.',
+      complexidade: 'Avançado', topicos_relacionados: ['renda_variavel', 'fiis'] },
+    { id: 'fiis', setor: 'Investimentos', nome: 'Fundos Imobiliários (FIIs)',
+      descricao: 'Fundos que investem em empreendimentos imobiliários (shoppings, prédios comerciais, etc.). Suas cotas são negociadas na bolsa e distribuem rendimentos mensais, geralmente isentos de IR.',
+      complexidade: 'Intermediário', topicos_relacionados: ['renda_variavel', 'acoes'] },
+    
+    // Planejamento Financeiro
+    { id: 'reserva_emergencia', setor: 'Planejamento Financeiro', nome: 'Reserva de Emergência',
+      descricao: 'Um valor correspondente a 6 a 12 meses do seu custo de vida mensal, guardado em um investimento seguro e de alta liquidez (como Tesouro Selic) para cobrir imprevistos.',
+      complexidade: 'Essencial', topicos_relacionados: ['planejamento_orcamento', 'tesouro_direto'] },
+    { id: 'planejamento_aposentadoria', setor: 'Planejamento Financeiro', nome: 'Planejamento para Aposentadoria',
+      descricao: 'Consiste em definir uma meta financeira para o futuro e fazer aportes regulares em investimentos de longo prazo (como Tesouro IPCA+, fundos de previdência, ações) para garantir uma velhice tranquila.',
+      complexidade: 'Essencial', topicos_relacionados: ['tesouro_direto', 'acoes'] },
+    { id: 'planejamento_orcamento', setor: 'Planejamento Financeiro', nome: 'Orçamento Mensal',
+      descricao: 'É o ato de registrar e controlar suas receitas e despesas para entender para onde seu dinheiro está indo e tomar decisões mais inteligentes sobre gastos e investimentos.',
+      complexidade: 'Essencial', topicos_relacionados: ['reserva_emergencia'] },
+
+    // Conceitos Gerais
+    { id: 'inflacao', setor: 'Dúvidas Gerais', nome: 'O que é Inflação (IPCA)?',
+      descricao: 'É o aumento geral dos preços de produtos e serviços, que faz seu dinheiro perder poder de compra ao longo do tempo. O IPCA é o índice oficial de inflação no Brasil.',
+      complexidade: 'Essencial', topicos_relacionados: ['selic', 'tesouro_direto'] },
+    { id: 'selic', setor: 'Dúvidas Gerais', nome: 'O que é a Taxa Selic?',
+      descricao: 'É a taxa básica de juros da economia brasileira. Ela influencia todas as outras taxas de juros do país, como as de empréstimos, e a rentabilidade de investimentos de renda fixa.',
+      complexidade: 'Essencial', topicos_relacionados: ['inflacao', 'renda_fixa'] },
+  ];
+
+  // --- IA Logic ---
+  const IA = (function(){
+    const intents = {
+      perfil_risco: {'perfil': 3, 'risco': 2, 'investidor': 2, 'descobrir': 2, 'meu': 1},
+      renda_fixa: {'fixa': 3, 'renda': 1, 'cdb': 3, 'lci': 3, 'lca': 3, 'tesouro': 2, 'direto': 1.5, 'seguro': 1.5, 'segurança': 1.5},
+      renda_variavel: {'variável': 3, 'variavel': 3, 'ações': 3, 'acoes': 3, 'bolsa': 2, 'fiis': 3, 'fundo imobiliario': 3, 'arriscar': 1.5},
+      reserva_emergencia: {'reserva': 3, 'emergência': 3, 'emergencia': 3, 'imprevisto': 2},
+      planejamento_aposentadoria: {'aposentadoria': 3, 'aposentar': 3, 'futuro': 2, 'longo prazo': 2, 'inss': 1},
+      planejamento_orcamento: {'orçamento': 3, 'orcamento': 3, 'gasto': 2, 'despesa': 2, 'controlar': 1.5},
+      inflacao: {'inflação': 3, 'inflacao': 3, 'ipca': 3, 'preços': 2, 'precos': 2},
+      selic: {'selic': 3, 'juros': 2, 'taxa': 1.5, 'básica': 1.5},
+      atendente: {'humano': 2, 'pessoa': 1.5, 'atendente': 2, 'falar': 1.2, 'especialista': 2.5},
+    };
+
+    function tokenize(text){
+      return text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').split(/[^a-z0-9]+/).filter(Boolean);
+    }
+
+    function score(text){
+      const toks = tokenize(text);
+      const scores = {};
+      for(const intent in intents){
+        let s = 0;
+        const w = intents[intent];
+        for(const tk of toks){
+          for(const key in w){
+            const k = key.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+            if(tk.startsWith(k)) s += w[key];
+          }
+        }
+        scores[intent]=s;
+      }
+      let best = {intent:'',score:0};
+      for(const k in scores){ if(scores[k]>best.score){ best={intent:k,score:scores[k]}; } }
+      return best;
+    }
+    return {score};
+  })();
+
+  const iaIntentToPayloadMap = {
+    perfil_risco: 'perfil_de_risco',
+    renda_fixa: 'renda_fixa',
+    renda_variavel: 'renda_variavel',
+    reserva_emergencia: 'reserva_emergencia',
+    planejamento_aposentadoria: 'planejamento_aposentadoria',
+    planejamento_orcamento: 'planejamento_orcamento',
+    inflacao: 'inflacao',
+    selic: 'selic',
+    atendente: 'atendente',
+  };
+
+  // --- CORE LOGIC ---
+  function findTopicById(id) {
+    return financialTopics.find(s => s.id === id);
+  }
+
+  function formatTopicDetails(topic) {
+    if (!topic) return 'Tópico não encontrado';
+    let details = `*${topic.nome}*\n\n`;
+    details += `${topic.descricao}\n\n`;
+    details += `*Complexidade:* ${topic.complexidade}`;
+    return details;
+  }
+
+  function showTopic(topicId){
+    const topic = findTopicById(topicId);
+    if(!topic) { addBubble('Tópico não encontrado.','them'); return; }
+
+    const formattedDetails = formatTopicDetails(topic);
+    const bubble = addBubble(formattedDetails,'them');
+
+    // Add related topics buttons
+    const relatedButtons = topic.topicos_relacionados.map(id => {
+      const relatedTopic = findTopicById(id);
+      return { label: `Ver sobre ${relatedTopic.nome}`, payload: id };
+    });
+    
+    addButtons([
+      ...relatedButtons,
+      {label:'Falar com especialista',payload:'atendente',meta:{setor:topic.setor,assunto:topic.nome}},
+      {label:'Voltar ao menu', payload:'inicio'}
+    ]);
+  }
+
+  // --- Questionário de Perfil de Risco ---
+  const riskQuestions = [
+    { question: "Qual seu principal objetivo ao investir?", options: [
+      { text: "Preservar meu dinheiro, sem correr riscos.", score: 1 },
+      { text: "Ganhar um pouco acima da inflação, com baixo risco.", score: 2 },
+      { text: "Multiplicar meu patrimônio, mesmo que arrisque um pouco.", score: 3 }
+    ]},
+    { question: "Por quanto tempo você pretende deixar seu dinheiro investido?", options: [
+      { text: "Menos de 2 anos.", score: 1 },
+      { text: "Entre 2 e 5 anos.", score: 2 },
+      { text: "Mais de 5 anos.", score: 3 }
+    ]},
+    { question: "Como você reagiria se seus investimentos caíssem 20% em um mês?", options: [
+      { text: "Venderia tudo para não perder mais.", score: 1 },
+      { text: "Manteria a posição e esperaria recuperar.", score: 2 },
+      { text: "Compraria mais, pois ficou mais barato.", score: 3 }
+    ]}
+  ];
+
+  function startRiskProfileQuiz() {
+    state.awaitingRiskAnswer = true;
+    state.riskScore = 0;
+    state.riskQuestionIndex = 0;
+    addBubble("Vamos descobrir seu perfil de investidor! Serão 3 perguntas rápidas. Responda clicando na opção que mais combina com você.", "them");
+    askRiskQuestion();
+  }
+
+  function askRiskQuestion() {
+    const q = riskQuestions[state.riskQuestionIndex];
+    addBubble(`*${state.riskQuestionIndex + 1}. ${q.question}*`, "them");
+    const buttons = q.options.map(opt => ({ label: opt.text, payload: `risk_answer_${opt.score}` }));
+    addButtons(buttons);
+  }
+
+  function handleRiskAnswer(score) {
+    state.riskScore += score;
+    state.riskQuestionIndex++;
+    if (state.riskQuestionIndex < riskQuestions.length) {
+      askRiskQuestion();
+    } else {
+      finishRiskProfileQuiz();
+    }
+  }
+
+  function finishRiskProfileQuiz() {
+    state.awaitingRiskAnswer = false;
+    let profile, recommendation;
+    if (state.riskScore <= 4) {
+      profile = "Conservador 🛡️";
+      recommendation = "Seu foco é segurança máxima. Produtos de Renda Fixa como Tesouro Selic e CDBs de grandes bancos são ideais para você.";
+    } else if (state.riskScore <= 7) {
+      profile = "Moderado ⚖️";
+      recommendation = "Você busca um equilíbrio entre segurança e rentabilidade. Pode combinar Renda Fixa com uma parte em Fundos Imobiliários e Fundos Multimercado.";
+    } else {
+      profile = "Arrojado (ou Agressivo) 🚀";
+      recommendation = "Seu objetivo é maximizar os retornos e você tolera bem os riscos. Ações, fundos de ações e investimentos no exterior podem compor uma parte importante da sua carteira.";
+    }
+    addBubble(`*Seu perfil de investidor é: ${profile}*\n\n${recommendation}\n\nLembre-se que esta é uma simulação. Para recomendações personalizadas, fale com um especialista.`, "them");
+    addButtons([{label:'Explorar investimentos', payload:'menu_investimentos'}, {label: 'Voltar ao menu', payload: 'inicio'}]);
+  }
+
+
+  // --- Handoff para Especialista ---
+  function startHandoff(pref){
+    state.awaitingDescription = true;
+    state.chosenSector = (pref && pref.setor) ? pref.setor : 'Geral';
+    let intro = `Ok, vou te transferir para um especialista. Para agilizar, descreva sua dúvida ou objetivo em uma única mensagem.`;
+    if(pref && pref.assunto) {
+      intro = `Entendi. Para falar sobre *"${pref.assunto}"*, por favor, descreva sua dúvida em detalhes para que o especialista possa te ajudar.`;
+    }
+    addBubble(intro,'them');
+  }
+
+  function openTicket(desc){
+    const id = 'CSLT-' + Math.random().toString(36).substring(2, 8).toUpperCase();
+    addBubble(`✅ Solicitação recebida!\n\n*Protocolo:* ${id}\n*Assunto:* ${state.chosenSector}\n*Sua dúvida:* "${desc}"\n\nUm de nossos especialistas entrará em contato em breve neste mesmo chat.`, 'them');
+    state.awaitingDescription = false;
+    state.chosenSector = null;
+    addButtons([{label: 'Voltar ao Menu Principal', payload: 'inicio'}]);
+  }
+
+  // --- Payload Handling ---
+  function handlePayload(payload, meta){
+    if (payload.startsWith('risk_answer_')) {
+      const score = parseInt(payload.replace('risk_answer_', ''), 10);
+      handleRiskAnswer(score);
+      return;
+    }
+    
+    state.awaitingDescription = false;
+    state.awaitingRiskAnswer = false;
+
+    if (payload.startsWith('menu_')) {
+      switch (payload) {
+        case 'menu_investimentos': showInvestimentosMenu(); break;
+        case 'menu_planejamento': showPlanejamentoMenu(); break;
+        default: addBubble(`Menu desconhecido ${payload}`, 'them');
+      }
+      return;
+    }
+
+    switch (payload) {
+      case 'inicio':
+        addBubble('Como posso te ajudar a cuidar melhor do seu dinheiro?','them');
+        showInitialMenu();
+        break;
+      case 'atendente':
+        startHandoff(meta);
+        break;
+      case 'perfil_de_risco':
+        startRiskProfileQuiz();
+        break;
+      default:
+        const topic = findTopicById(payload);
+        if (topic) {
+          showTopic(topic.id);
+        } else {
+          addBubble(`Não entendi o comando "${payload}". Tente novamente.`, 'them');
+          addButtons([{label:'Menu Principal', payload:'inicio'}]);
+        }
+    }
+  }
+
+  function parseFreeText(text){
+    if(state.awaitingDescription){
+      openTicket(text);
+      return;
+    }
+
+    if(aiToggle.checked){
+      const iaResult = IA.score(text);
+      if(iaResult.score >= 2.0 && iaIntentToPayloadMap[iaResult.intent]){
+        handlePayload(iaIntentToPayloadMap[iaResult.intent]);
+        return;
+      }
+    }
+
+    addBubble('Não entendi sua dúvida. Por favor, tente usar os botões do menu ou ser mais específico, como "o que é Tesouro Direto?".','them');
+    addButtons([{label:'Menu Principal', payload:'inicio'}]);
+  }
+
+  // --- UI Functions (Menus) ---
+  function showInitialMenu(){
+    const buttons = [
+      {label:'1. Descobrir meu Perfil de Investidor', payload:'perfil_de_risco'},
+      {label:'2. Tipos de Investimento', payload:'menu_investimentos'},
+      {label:'3. Planejamento Financeiro', payload:'menu_planejamento'},
+      {label:'4. Falar com um especialista', payload:'atendente'}
+    ];
+    addButtons(buttons);
+  }
+
+  function showInvestimentosMenu(){
+    addBubble("Sobre qual tipo de investimento você gostaria de saber mais?", "them");
+    const buttons = [
+      {label:'Renda Fixa (Mais seguro)', payload:'renda_fixa'},
+      {label:'Renda Variável (Maior potencial)', payload:'renda_variavel'},
+      {label:'Tesouro Direto', payload:'tesouro_direto'},
+      {label:'Ações', payload:'acoes'},
+      {label:'Fundos Imobiliários (FIIs)', payload:'fiis'},
+      {label:'Voltar', payload:'inicio'}
+    ];
+    addButtons(buttons);
+  }
+
+  function showPlanejamentoMenu(){
+    addBubble("Planejar é o primeiro passo para alcançar seus objetivos. O que você quer organizar?", "them");
+    const buttons = [
+      {label:'Reserva de Emergência', payload:'reserva_emergencia'},
+      {label:'Planejar Aposentadoria', payload:'planejamento_aposentadoria'},
+      {label:'Orçamento Mensal', payload:'planejamento_orcamento'},
+      {label:'Voltar', payload:'inicio'}
+    ];
+    addButtons(buttons);
+  }
+
+  // --- DOM Manipulation Helpers ---
+  function el(tag, cls, html){ const e=document.createElement(tag); if(cls) e.className=cls; if(html!==undefined) e.innerHTML=html; return e; }
+
+  function addBubble(text, who='them'){
+    const b = el('div','bubble '+who);
+    // Basic markdown for bold (*)
+    text = text.replace(/\*(.*?)\*/g, '<b>$1</b>');
+    b.innerHTML=text;
+    const t = el('span','time', now()); b.appendChild(t);
+    chat.appendChild(b);
+    chat.scrollTop = chat.scrollHeight;
+    return b;
+  }
+
+  function addButtons(buttons){
+    const wrap = el('div','buttons');
+    buttons.forEach(btn=>{
+      const b=el('button','',btn.label);
+      b.addEventListener('click',()=>{
+        addBubble(btn.label, 'me');
+        handlePayload(btn.payload, btn.meta);
+      });
+      wrap.appendChild(b);
+    });
+    const bubble = el('div','bubble them');
+    bubble.appendChild(wrap);
+    chat.appendChild(bubble);
+    chat.scrollTop = chat.scrollHeight;
+  }
+
+  function now(){ return new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}); }
+
+  // --- Initialization ---
+  function greet(){
+    addBubble('Olá! Eu sou seu Consultor Financeiro IA. 🤖\n\nEstou aqui para te ajudar a entender sobre investimentos e organizar suas finanças. Vamos começar?', 'them');
+    showInitialMenu();
+  }
+
+  // --- Event Listeners ---
+  sendBtn.addEventListener('click',()=>{
+    const val = input.value.trim();
+    if(!val) return;
+    addBubble(val,'me');
+    input.value='';
+    setTimeout(()=>parseFreeText(val), 200);
+  });
+  input.addEventListener('keydown',e=>{
+    if(e.key==='Enter'){ sendBtn.click(); }
+  });
+
+  setTimeout(greet, 250);
+
+})();
+</script>
+</body>
+</html>
